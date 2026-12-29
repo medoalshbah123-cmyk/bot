@@ -1,0 +1,44 @@
+import telebot
+import requests
+import threading
+import os
+from flask import 
+BOT_TOKEN = os.environ["BOT_TOKEN"]
+GEMINI_KEY = os.environ["GEMINI_KEY"]
+
+bot = telebot.TeleBot(BOT_TOKEN)
+memory = {}
+app = Flask(__name__)
+
+@app.route("/")
+def home():
+    return "البوت صاحي"
+
+@bot.message_handler(commands=["start"])
+def start(m):
+    memory[m.chat.id] = []
+    bot.reply_to(m, "أهلًا بيك، أنا صاحي ومركز معاك. اسألني أي حاجة")
+
+@bot.message_handler(func=lambda m: True)
+def reply(m):
+    chat_id = m.chat.id
+    history = memory.get(chat_id, [])
+    history.append({"role": "user", "parts": [{"text": m.text}]})
+    history = history[-20:]
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + GEMINI_KEY
+    data = {
+        "system_instruction": {"parts": [{"text": "انت مساعد ذكي ودمك خفيف، بتتكلم مصري بسيط، وبترد على قد السؤال من غير رغي زيادة."}]},
+        "contents": history
+    }
+    r = requests.post(url, json=data).json()
+    try:
+        answer = r["candidates"][0]["content"]["parts"][0]["text"]
+        history.append({"role": "model", "parts": [{"text": answer}]})
+        memory[chat_id] = history
+    except:
+        answer = "حصلت مشكلة لحظية، ابعت تاني"
+        print(r)
+    bot.reply_to(m, answer)
+
+threading.Thread(target=bot.infinity_polling, daemon=True).start()
+app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
